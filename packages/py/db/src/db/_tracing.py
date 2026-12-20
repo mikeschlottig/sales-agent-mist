@@ -3,7 +3,7 @@
 From the same SQLAlchemy events as the metrics, with the same attributes (`_statements`). A statement gets a span only
 inside traced work (a request, an activity): a health probe's ping or a startup query outside any span
 would each start a trace of one span. Never a statement, a table, a parameter or an error's message
-on a span: Postgres's messages quote the values they refused.
+on a span.
 """
 
 from typing import Any
@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine, ExceptionContext
 
 from . import _statements
 
-_tracer = trace.get_tracer("mistralai_capabilities.postgres")
+_tracer = trace.get_tracer("app.database")
 
 # Where a statement's span is kept between its events, on SQLAlchemy's per-statement context.
 _SPAN = "_db_tracing_span"

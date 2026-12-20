@@ -26,7 +26,7 @@ def _script() -> ScriptDirectory:
 def _upgrade_sql() -> str:
     """Every revision's upgrade rendered to SQL, the offline (``--sql``) way."""
     buffer = io.StringIO()
-    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer})
+    context = MigrationContext.configure(dialect_name="sqlite", opts={"as_sql": True, "output_buffer": buffer})
     with Operations.context(context):
         for revision in _script().walk_revisions():
             revision.module.upgrade()

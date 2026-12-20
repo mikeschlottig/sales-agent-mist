@@ -27,7 +27,7 @@ class MigrationsProjectNotFoundError(RuntimeError):
 
 
 class DatabaseReadinessTimeoutError(RuntimeError):
-    """Raised when Postgres does not stay reachable long enough to run migrations."""
+    """Raised when the database does not stay reachable long enough to run migrations."""
 
 
 async def _wait_for_database_readiness(

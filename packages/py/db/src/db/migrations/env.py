@@ -1,7 +1,7 @@
-"""Alembic environment configured for async SQLAlchemy (asyncpg) + SQLModel.
+"""Alembic environment configured for async SQLAlchemy (aiosqlite) + SQLModel.
 
 The connection URL is taken from db settings (``DATABASE_URL``, normalized
-to the asyncpg driver) rather than alembic.ini, and ``target_metadata`` is
+to the aiosqlite driver) rather than alembic.ini, and ``target_metadata`` is
 ``SQLModel.metadata`` populated by importing every model module. Autogenerate only diffs the
 tables those models declare (``db.schema_filter``), so tables a library or extension owns are left
 alone.
@@ -29,10 +29,6 @@ from db.schema_filter import include_object
 from env.db import env
 from sqlalchemy import inspect, pool, text
 from sqlalchemy.engine import Connection
-
-# Several processes can upgrade at once, such as API instances that each migrate as they start. This
-# Postgres advisory lock makes them take turns, so the later ones find the database already upgraded.
-MIGRATION_LOCK_KEY = int.from_bytes(b"migrate")
 
 config = context.config
 
@@ -91,7 +87,9 @@ def unknown_revisions_set_aside(connection: Connection, migration_context: Migra
             "if they are no longer wanted.",
             ", ".join(removed),
         )
-        connection.execute(text("DELETE FROM alembic_version WHERE version_num = ANY(:removed)"), {"removed": removed})
+        placeholders = ", ".join(f":removed_{i}" for i in range(len(removed)))
+        params = {f"removed_{i}": rev for i, rev in enumerate(removed)}
+        connection.execute(text(f"DELETE FROM alembic_version WHERE version_num IN ({placeholders})"), params)
     if ahead:
         logger.warning(
             "The database is ahead of these migration files (an older image, such as a rollback): %s. Those "
@@ -219,7 +217,6 @@ def do_run_migrations(connection: Connection) -> None:
         include_object=include_object,
     )
     with context.begin_transaction():
-        connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
         with unknown_revisions_set_aside(connection, context.get_context()):
             context.run_migrations()
 

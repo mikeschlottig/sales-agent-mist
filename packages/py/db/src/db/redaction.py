@@ -1,39 +1,28 @@
 """Value-free text for database errors, and a Sentry ``before_send`` hook built on it.
 
-Postgres quotes the input it rejected in its own message (``invalid input syntax for type uuid: "<value>"``),
-asyncpg quotes a bound value it could not encode (``invalid input for query argument $1: '<value>'``), and
-SQLAlchemy carries both into ``str(error)`` even when the engine hides its parameters. ``describe`` keeps what
-identifies the failure and is never a value: the exception class, the SQLSTATE, and the schema, table, column
-and constraint names.
+Database drivers quote the input they rejected in their own messages, and SQLAlchemy carries both into
+``str(error)`` even when the engine hides its parameters. ``describe`` keeps what identifies the failure
+and is never a value: the exception class and any schema, table, column and constraint names.
 
 A database error is a SQLAlchemy ``StatementError`` (``DBAPIError`` and its subclasses, or a statement whose bind
-processor failed), an asyncpg error, or an exception one of them was raised from (the driver adapter's error, the
-codec's ``ValueError``). SQLAlchemy's other errors (``InvalidRequestError``, ``NoResultFound``) quote no values and
-keep their messages.
+processor failed), or an exception one of them was raised from. SQLAlchemy's other errors
+(``InvalidRequestError``, ``NoResultFound``) quote no values and keep their messages.
 
-``scrub_event`` rewrites them inside a Sentry event, and with them any exception a database error is under (an app
-error raised from one, or a group holding one, often quotes its text). It needs no Sentry import: an app wires it as
-``sentry_sdk.init(before_send=scrub_event)``, or calls it from its own hook. The event's log line and breadcrumbs
-lose the same text, for an error the event carries or the log call was given. Not covered: stack frame variables,
-``extra``, other errors' text in breadcrumbs, and a log line that formats an error it was not given (an f-string with
-no ``exc_info``): log ``describe(error)`` there instead.
+``scrub_event`` rewrites them inside a Sentry event, and with them any exception a database error is under
+(an app error raised from one, or a group holding one, often quotes its text). It needs no Sentry import:
+an app wires it as ``sentry_sdk.init(before_send=scrub_event)``, or calls it from its own hook. The event's
+log line and breadcrumbs lose the same text, for an error the event carries or the log call was given.
 """
 
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-import asyncpg
 from sqlalchemy.exc import PendingRollbackError, StatementError
 
-_DATABASE_ERRORS = (StatementError, PendingRollbackError, asyncpg.PostgresError, asyncpg.InterfaceError)
-_ASYNCPG_ERROR_NAMES = frozenset(
-    name
-    for name, value in vars(asyncpg.exceptions).items()
-    if isinstance(value, type) and issubclass(value, (asyncpg.PostgresError, asyncpg.InterfaceError))
-)
+_DATABASE_ERRORS = (StatementError, PendingRollbackError)
 # How a Sentry event names those errors, for an entry with no live exception to check: SQLAlchemy's
 # StatementError and PendingRollbackError, then PEP 249's exception names, which its DBAPIError family
-# and the asyncpg adapter's classes take.
+# and database driver adapter classes take.
 _STATEMENT_ERROR_NAMES = frozenset(
     {
         "StatementError",
@@ -50,7 +39,7 @@ _STATEMENT_ERROR_NAMES = frozenset(
         "NotSupportedError",
     }
 )
-_FIELDS = ("sqlstate", "schema_name", "table_name", "column_name", "constraint_name")
+_FIELDS = ("schema_name", "table_name", "column_name", "constraint_name")
 
 
 def _walk(
@@ -109,7 +98,7 @@ def _over_a_database_error(error: BaseException) -> bool:
 
 
 def describe(error: BaseException) -> str:
-    """``error``'s class, then the SQLSTATE and schema names of the first database error under it.
+    """``error``'s class, then the schema names of the first database error under it.
 
     Never a message or detail. The fields come from that database error and what it was raised from, so neither
     an error it was merely raised while handling nor one hidden by ``raise ... from None`` lends it anything.
@@ -132,10 +121,8 @@ def _names_a_database_error(entry: dict[str, Any]) -> bool:
     """Matched by name in any module too: an app subclass that keeps a database error's name, or a driver this
     does not know, is scrubbed rather than missed. Only ``Error``, too generic alone, needs the driver package."""
     module, name = _text(entry.get("module")), _text(entry.get("type")).rpartition(".")[2]
-    if _in_package(module, "asyncpg"):
-        return True
     names = _STATEMENT_ERROR_NAMES if _in_package(module, "sqlalchemy") else _STATEMENT_ERROR_NAMES - {"Error"}
-    return name in names or name in _ASYNCPG_ERROR_NAMES
+    return name in names
 
 
 def _text(value: object) -> str:

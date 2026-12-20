@@ -1,7 +1,6 @@
 """What OpenTelemetry's database conventions read off a statement, for both its metrics and its spans.
 
-Never a statement, a table, a parameter or an error's message: Postgres's messages quote the values
-they refused.
+Never a statement, a table, a parameter or an error's message.
 """
 
 import re
@@ -14,7 +13,7 @@ _OPERATIONS = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
 _TOKENS = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\$(\w*)\$.*?\$\1\$|[()]|\w+", re.DOTALL)
 
 # What every statement carries: the database system and, once `observe` knows it, the database's name.
-attributes: dict[str, str] = {"db.system.name": "postgresql"}
+attributes: dict[str, str] = {"db.system.name": "sqlite"}
 
 
 def observe(engine: Engine) -> None:
@@ -59,8 +58,5 @@ def operation_name(context: Any, statement: str) -> str:
 
 
 def error_attributes(error: BaseException) -> dict[str, str]:
-    """Postgres's SQLSTATE when it refused the statement (`23505`), else the client's exception class."""
-    sqlstate = getattr(error, "sqlstate", None)
-    if isinstance(sqlstate, str) and len(sqlstate) == 5:
-        return {"db.response.status_code": sqlstate, "error.type": sqlstate}
+    """The client's exception class."""
     return {"error.type": type(error).__qualname__}
