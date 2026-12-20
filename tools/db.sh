@@ -1,24 +1,14 @@
 #!/usr/bin/env bash
-# Postgres concern: Alembic schema migration and the live-Postgres contract runner, driven by NX:
+# Database concern: Alembic schema migration, driven by NX:
 # `bunx nx run db:<target>` -> `bash tools/db.sh <target>`.
 #
 # Discovered/activated by capability presence (the shipped project.json). The migration subcommands
-# drive Alembic from the app-local `packages/py/db` project this capability ships. `test-pg-contract`
-# runs the suites that need a live Postgres with pgvector and self-skips when none is installed. With
-# the testing capability, its root conftest.py runs them in a throwaway database created next to the
-# `DATABASE_URL` one (the role needs CREATEDB), so a running stack's tables survive. Every
+# drive Alembic from the app-local `packages/py/db` project this capability ships. Every
 # `uv` call goes through tools/uv.sh, which pins the index and drops AGENT.
 set -euo pipefail
 . "${0%/*}/lib.sh"
 
 DB_DIR="packages/py/db"
-
-# App-local live-Postgres contract suites follow the `test_*_pg.py` convention under
-# packages/py/db/tests: each is overlaid by whichever feature capability owns the table, so it is
-# present exactly when that capability is selected. They sit behind test-pg-contract, not the default
-# test run, and are discovered below rather than named so a new feature suite is drop-in. A
-# capability package's own contract suites test the published package, so they run where that
-# package is built, not here: an app installed from the index has no copy of them.
 
 run_alembic() { bash tools/uv.sh run --no-sync --directory "$DB_DIR" alembic "$@"; }
 
@@ -86,16 +76,6 @@ do_downgrade() {
   run_alembic downgrade "$rev"
 }
 
-# Select the live-Postgres contract suites present in this app, and skip cleanly when none applies.
-do_test_pg_contract() {
-  local suites=() test
-  for test in packages/py/db/tests/test_*_pg.py; do
-    [ -f "$test" ] && suites+=("$test")
-  done
-  [ "${#suites[@]}" -gt 0 ] || { skipped test-pg-contract "no live-Postgres suite is installed"; return 0; }
-  bash tools/uv.sh run --no-sync pytest "${suites[@]}" -v
-}
-
 case "${1:-}" in
   migrate) do_migrate ;;
   revision)
@@ -103,9 +83,8 @@ case "${1:-}" in
     do_revision "$@"
     ;;
   downgrade) do_downgrade "${2:-}" ;;
-  test-pg-contract) do_test_pg_contract ;;
   *)
-    echo "usage: db.sh {migrate|revision|downgrade|test-pg-contract}" >&2
+    echo "usage: db.sh {migrate|revision|downgrade}" >&2
     exit 2
     ;;
 esac

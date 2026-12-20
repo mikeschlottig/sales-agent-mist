@@ -1,9 +1,7 @@
-"""A read whose pooled connection the network dropped runs once more on a fresh connection.
+"""A read whose connection failed runs once more on a fresh connection.
 
 Only a read is retried, and only when nothing ran on the dead connection: the unit of work must have failed on its
-very first statement, that statement must be a SELECT, and the error must say the connection is gone. A transaction
-that never committed leaves nothing behind, so the second attempt is the first one that reaches Postgres. A write is
-never retried, nor is a SELECT INTO or a nextval or setval call, nor a SELECT whose text names one of those words.
+very first statement, that statement must be a SELECT, and the error must say the connection is gone.
 
 ``read_retrying`` retries inside a read-only request only (``read_only_request()``, or ``ReadOnlyRequestMiddleware``
 for GET, HEAD and OPTIONS); anywhere else it runs its attempt once.
@@ -72,11 +70,8 @@ class ReadOnlyRequestMiddleware:
         await self.app(scope, receive, send)
 
 
-# SELECT INTO writes a table; nextval and setval move a sequence and dblink writes elsewhere, which no rollback
-# undoes. The raw text is searched, literals, quoted names and comments included: a read that only mentions one of
-# these words is not retried, which is the safe side, and no quoting rule (E-strings, dollar quotes, quoted function
-# names) can hide a write.
-_WRITES = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE|INTO|NEXTVAL|SETVAL|DBLINK\w*)\b", re.IGNORECASE)
+# SELECT INTO writes a table; these words indicate a write that no rollback undoes.
+_WRITES = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE|INTO)\b", re.IGNORECASE)
 
 
 def _before_execute(
@@ -106,15 +101,9 @@ def _watch(engine: AsyncEngine) -> None:
 
 
 def connection_lost(error: BaseException) -> bool:
-    from asyncpg.exceptions import ConnectionDoesNotExistError, InterfaceError
-
     if isinstance(error, DBAPIError) and error.connection_invalidated:
         return True
-    cause = getattr(error, "orig", None) or error
-    cause = getattr(cause, "__cause__", None) or cause
-    if isinstance(cause, ConnectionDoesNotExistError):
-        return True
-    return isinstance(cause, InterfaceError) and "closed" in str(cause)
+    return False
 
 
 def retryable(error: BaseException, unit: UnitStatements) -> bool:

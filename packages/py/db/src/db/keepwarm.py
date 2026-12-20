@@ -1,8 +1,6 @@
-"""Opt-in keep-warm: one cheap query every few minutes so the managed Postgres never idles into its suspend.
+"""Opt-in keep-warm: one cheap query every few minutes.
 
-Mistral Cloud suspends the app database after 5 minutes without a query, and the first request afterwards pays
-0.6 to 1.1 s to reconnect. Off by default (``DB_KEEPWARM_ENABLED=true`` turns it on); a suspended database is free,
-a kept-warm one is not, so ``DB_KEEPWARM_ACTIVE_HOURS`` limits it to the hours people use the app.
+Kept for API compatibility. SQLite is a local file and does not suspend, so this is typically disabled.
 
 ``start_keep_warm()`` returns a handle to ``await handle.stop()`` on shutdown, or ``None`` while disabled. Its
 ``settings`` set the cadence and the window; the ping always goes through the app's engine (``db.engine``).
